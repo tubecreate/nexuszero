@@ -23,9 +23,9 @@ app.get('/health', (req, res) => {
     res.json({ status: 'ok', activeServers: activeServers.size, viewers: viewers.size });
 });
 
-// Register a new Python server (or update its heartbeat)
+// Register a new Python server (or update its heartbeat with full local state)
 app.post('/register', (req, res) => {
-    const { id, name, url } = req.body;
+    const { id, name, url, agents, missions, browsers } = req.body;
     
     if (!id || !url) {
         return res.status(400).json({ error: 'Missing required fields: id, url' });
@@ -35,22 +35,52 @@ app.post('/register', (req, res) => {
         id,
         name: name || `Server-${id}`,
         url,
+        agents: agents || [],
+        missions: missions || [],
+        browsers: browsers || [],
         lastSeen: Date.now()
     });
 
-    console.log(`[Registry] Registered/Heartbeat: ${name || id} at ${url}`);
+    console.log(`[Registry] Registered/Heartbeat: ${name || id} at ${url} (Agents: ${(agents || []).length})`);
     res.json({ status: 'registered', id });
 });
 
-// Get list of all active servers
+// Get list of all active servers (legacy endpoint)
 app.get('/servers', (req, res) => {
     const serversArray = Array.from(activeServers.values()).map(s => ({
         id: s.id,
         name: s.name,
         url: s.url
     }));
-    
     res.json({ servers: serversArray });
+});
+
+// New Endpoint: Get entire universe state for Observer Dashboard
+app.get('/universe-state', (req, res) => {
+    let allAgents = [];
+    let allMissions = [];
+    let allBrowsers = [];
+    let serverList = [];
+
+    for (const [id, server] of activeServers.entries()) {
+        serverList.push({ id, name: server.name, url: server.url });
+        
+        // Tag objects with their parent serverId so dashboard can group them
+        const taggedAgents = (server.agents || []).map(a => ({ ...a, serverId: id }));
+        const taggedMissions = (server.missions || []).map(m => ({ ...m, serverId: id }));
+        const taggedBrowsers = (server.browsers || []).map(b => ({ ...b, serverId: id }));
+
+        allAgents = allAgents.concat(taggedAgents);
+        allMissions = allMissions.concat(taggedMissions);
+        allBrowsers = allBrowsers.concat(taggedBrowsers);
+    }
+
+    res.json({
+        servers: serverList,
+        agents: allAgents,
+        missions: allMissions,
+        browsers: allBrowsers
+    });
 });
 
 // Create HTTP server
